@@ -1,0 +1,255 @@
+You only need to upload a single file named index.html containing the exact HTML code from that last version (with the "opener/closer" hint, the Give Up button, and the silent two-loss unlock).
+Because all the chess logic, styling, and external libraries (jQuery, Chess.js, Chessboard.js) are already embedded inside that one file via CDN links, GitHub Pages doesn't need any extra CSS, JavaScript, or image files—just index.html.
+If you need a clean copy of that exact index.html code to save and upload, here it is:
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Beat the Bot for a Hint</title>
+  <!-- Chessboard.js CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #1e1e24;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+      box-sizing: border-box;
+    }
+    h1 { margin-bottom: 5px; }
+    p { color: #b0b0c0; margin-bottom: 20px; }
+    #myBoard { width: 100%; max-width: 400px; margin: 0 auto; touch-action: none; }
+    #status { margin-top: 15px; font-weight: bold; font-size: 1.1rem; min-height: 1.5rem; }
+    #hint-box {
+      display: none;
+      margin-top: 20px;
+      padding: 20px;
+      background-color: #2b2d42;
+      border: 2px solid #4cc9f0;
+      border-radius: 10px;
+      max-width: 380px;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    #hint-box h2 { color: #4cc9f0; margin-top: 0; font-size: 1.25rem; }
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      margin-top: 15px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      padding: 10px 20px;
+      font-size: 1rem;
+      background-color: #4cc9f0;
+      color: #1e1e24;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-weight: bold;
+      transition: background-color 0.15s ease;
+    }
+    button:hover { background-color: #3aa8cc; }
+    button.secondary {
+      background-color: #3a3d52;
+      color: #e0e0ec;
+    }
+    button.secondary:hover { background-color: #4a4e69; }
+  </style>
+</head>
+<body>
+
+  <h1>Win to Unlock Your Hint</h1>
+  <p>You play as White. Checkmate the bot to reveal the secret.</p>
+
+  <div id="myBoard"></div>
+  <div id="status">Your turn!</div>
+
+  <div id="hint-box">
+    <h2 id="hint-title">🎉 Checkmate! Here is your hint:</h2>
+    <p id="secret-text" style="color: #fff; font-size: 1.2rem; margin-bottom: 0;"></p>
+  </div>
+
+  <div class="btn-group">
+    <button onclick="resetGame()">Reset Game</button>
+    <button class="secondary" onclick="giveUp()">Give Up</button>
+  </div>
+
+  <!-- jQuery, Chess.js, and Chessboard.js -->
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+
+  <script>
+    // ==========================================
+    // 👇 EDIT YOUR SECRET HINT MESSAGE BELOW 👇
+    // ==========================================
+    const SECRET_HINT = "opener/closer";
+    // ==========================================
+
+    document.getElementById('secret-text').innerText = SECRET_HINT;
+
+    var board = null;
+    var game = new Chess();
+    var $status = $('#status');
+    var consecutiveLosses = 0;
+    var roundOver = false;
+
+    const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+
+    function evaluateBoardForBlack() {
+      var boardArr = game.board();
+      var score = 0;
+      for (var r = 0; r < 8; r++) {
+        for (var c = 0; c < 8; c++) {
+          var sq = boardArr[r][c];
+          if (!sq) continue;
+          var val = PIECE_VALUES[sq.type] || 0;
+          if ((r === 3 || r === 4) && (c === 3 || c === 4)) val += 15;
+          score += (sq.color === 'b' ? val : -val);
+        }
+      }
+      return score;
+    }
+
+    function revealHint(reason) {
+      var titleEl = document.getElementById('hint-title');
+      if (reason === 'win') {
+        titleEl.innerText = '🎉 Checkmate! Here is your hint:';
+      } else {
+        titleEl.innerText = '😅 Tough break! Here is your hint anyway:';
+      }
+      document.getElementById('hint-box').style.display = 'block';
+    }
+
+    function recordLoss(statusText) {
+      if (roundOver) return;
+      roundOver = true;
+      consecutiveLosses += 1;
+
+      if (consecutiveLosses >= 2) {
+        $status.html(statusText + ' Hint unlocked below!');
+        revealHint('pity');
+      } else {
+        $status.html(statusText);
+      }
+    }
+
+    function onDragStart(source, piece) {
+      if (roundOver || game.game_over()) return false;
+      if (piece.search(/^b/) !== -1) return false;
+    }
+
+    // Fast ~600-800 Elo casual bot so an average player wins comfortably under 5 minutes
+    function makeBotMove() {
+      if (roundOver || game.game_over()) return;
+      var possibleMoves = game.moves({ verbose: true });
+      if (possibleMoves.length === 0) return;
+
+      var chosenMove;
+      if (Math.random() < 0.45) {
+        var bestScore = -Infinity;
+        var bestMoves = [];
+        for (var i = 0; i < possibleMoves.length; i++) {
+          var m = possibleMoves[i];
+          game.move(m);
+          var score = evaluateBoardForBlack() + (Math.random() * 60 - 30);
+          game.undo();
+          if (score > bestScore) {
+            bestScore = score;
+            bestMoves = [m];
+          } else if (score === bestScore) {
+            bestMoves.push(m);
+          }
+        }
+        chosenMove = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+      } else {
+        var captures = possibleMoves.filter(function(m) { return m.captured; });
+        if (captures.length > 0 && Math.random() < 0.6) {
+          chosenMove = captures[Math.floor(Math.random() * captures.length)];
+        } else {
+          chosenMove = possibleMoves[Math.floor(Math.random() * possibleMoves.length)];
+        }
+      }
+
+      game.move(chosenMove);
+      board.position(game.fen());
+      updateStatus();
+    }
+
+    function onDrop(source, target) {
+      if (roundOver) return 'snapback';
+      var move = game.move({
+        from: source,
+        to: target,
+        promotion: 'q'
+      });
+
+      if (move === null) return 'snapback';
+
+      updateStatus();
+      if (!roundOver && !game.game_over()) {
+        window.setTimeout(makeBotMove, 250);
+      }
+    }
+
+    function onSnapEnd() {
+      board.position(game.fen());
+    }
+
+    function updateStatus() {
+      if (game.in_checkmate()) {
+        if (game.turn() === 'b') {
+          roundOver = true;
+          consecutiveLosses = 0;
+          $status.html('You won by checkmate!');
+          revealHint('win');
+        } else {
+          recordLoss('Game over, the bot checkmated you! Try again.');
+        }
+      } else if (game.in_draw()) {
+        roundOver = true;
+        $status.html('Game over, drawn position! Try again.');
+      } else {
+        var status = (game.turn() === 'w' ? 'Your turn' : 'Bot is thinking...');
+        if (game.in_check()) status += ' (Check!)';
+        $status.html(status);
+      }
+    }
+
+    function giveUp() {
+      if (roundOver) return;
+      recordLoss('You gave up! Try again.');
+    }
+
+    function resetGame() {
+      game.reset();
+      board.start();
+      roundOver = false;
+      updateStatus();
+    }
+
+    var config = {
+      draggable: true,
+      position: 'start',
+      pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+      onDragStart: onDragStart,
+      onDrop: onDrop,
+      onSnapEnd: onSnapEnd
+    };
+    board = Chessboard('myBoard', config);
+    $(window).on('resize', function() { board.resize(); });
+    updateStatus();
+  </script>
+</body>
+</html>
+
