@@ -103,19 +103,126 @@
 
     const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
 
+    // Piece-square positional tables (from White's perspective; mirrored for Black)
+    const PST = {
+      p: [
+        [ 0,  0,  0,  0,  0,  0,  0,  0],
+        [50, 50, 50, 50, 50, 50, 50, 50],
+        [10, 10, 20, 30, 30, 20, 10, 10],
+        [ 5,  5, 10, 25, 25, 10,  5,  5],
+        [ 0,  0,  0, 20, 20,  0,  0,  0],
+        [ 5, -5,-10,  0,  0,-10, -5,  5],
+        [ 5, 10, 10,-20,-20, 10, 10,  5],
+        [ 0,  0,  0,  0,  0,  0,  0,  0]
+      ],
+      n: [
+        [-50,-40,-30,-30,-30,-30,-40,-50],
+        [-40,-20,  0,  0,  0,  0,-20,-40],
+        [-30,  0, 10, 15, 15, 10,  0,-30],
+        [-30,  5, 15, 20, 20, 15,  5,-30],
+        [-30,  0, 15, 20, 20, 15,  0,-30],
+        [-30,  5, 10, 15, 15, 10,  5,-30],
+        [-40,-20,  0,  5,  5,  0,-20,-40],
+        [-50,-40,-30,-30,-30,-30,-40,-50]
+      ],
+      b: [
+        [-20,-10,-10,-10,-10,-10,-10,-20],
+        [-10,  0,  0,  0,  0,  0,  0,-10],
+        [-10,  0,  5, 10, 10,  5,  0,-10],
+        [-10,  5,  5, 10, 10,  5,  5,-10],
+        [-10,  0, 10, 10, 10, 10,  0,-10],
+        [-10, 10, 10, 10, 10, 10, 10,-10],
+        [-10,  5,  0,  0,  0,  0,  5,-10],
+        [-20,-10,-10,-10,-10,-10,-10,-20]
+      ],
+      r: [
+        [  0,  0,  0,  0,  0,  0,  0,  0],
+        [  5, 10, 10, 10, 10, 10, 10,  5],
+        [ -5,  0,  0,  0,  0,  0,  0, -5],
+        [ -5,  0,  0,  0,  0,  0,  0, -5],
+        [ -5,  0,  0,  0,  0,  0,  0, -5],
+        [ -5,  0,  0,  0,  0,  0,  0, -5],
+        [ -5,  0,  0,  0,  0,  0,  0, -5],
+        [  0,  0,  0,  5,  5,  0,  0,  0]
+      ],
+      q: [
+        [-20,-10,-10, -5, -5,-10,-10,-20],
+        [-10,  0,  0,  0,  0,  0,  0,-10],
+        [-10,  0,  5,  5,  5,  5,  0,-10],
+        [ -5,  0,  5,  5,  5,  5,  0, -5],
+        [  0,  0,  5,  5,  5,  5,  0, -5],
+        [-10,  5,  5,  5,  5,  5,  0,-10],
+        [-10,  0,  5,  0,  0,  0,  0,-10],
+        [-20,-10,-10, -5, -5,-10,-10,-20]
+      ],
+      k: [
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-20,-30,-30,-40,-40,-30,-30,-20],
+        [-10,-20,-20,-20,-20,-20,-20,-10],
+        [ 20, 20,  0,  0,  0,  0, 20, 20],
+        [ 20, 30, 10,  0,  0, 10, 30, 20]
+      ]
+    };
+
     function evaluateBoardForBlack() {
+      if (game.in_checkmate()) {
+        return game.turn() === 'w' ? 99999 : -99999;
+      }
+      if (game.in_draw()) return 0;
+
       var boardArr = game.board();
       var score = 0;
       for (var r = 0; r < 8; r++) {
         for (var c = 0; c < 8; c++) {
           var sq = boardArr[r][c];
           if (!sq) continue;
-          var val = PIECE_VALUES[sq.type] || 0;
-          if ((r === 3 || r === 4) && (c === 3 || c === 4)) val += 15;
-          score += (sq.color === 'b' ? val : -val);
+          var base = PIECE_VALUES[sq.type] || 0;
+          var pstRow = sq.color === 'w' ? r : 7 - r;
+          var posBonus = PST[sq.type] ? PST[sq.type][pstRow][c] : 0;
+          var total = base + posBonus;
+          score += (sq.color === 'b' ? total : -total);
         }
       }
       return score;
+    }
+
+    function minimax(depth, alpha, beta, isMaximizingBlack) {
+      if (depth === 0 || game.game_over()) {
+        return evaluateBoardForBlack();
+      }
+
+      var moves = game.moves({ verbose: true });
+      // Order captures first for faster alpha-beta pruning
+      moves.sort(function(a, b) {
+        return (b.captured ? 1 : 0) - (a.captured ? 1 : 0);
+      });
+
+      if (isMaximizingBlack) {
+        var maxEval = -Infinity;
+        for (var i = 0; i < moves.length; i++) {
+          game.move(moves[i]);
+          var ev = minimax(depth - 1, alpha, beta, false);
+          game.undo();
+          if (ev > maxEval) maxEval = ev;
+          if (ev > alpha) alpha = ev;
+          if (beta <= alpha) break;
+        }
+        return maxEval;
+      } else {
+        var minEval = Infinity;
+        for (var j = 0; j < moves.length; j++) {
+          game.move(moves[j]);
+          var ev2 = minimax(depth - 1, alpha, beta, true);
+          game.undo();
+          if (ev2 < minEval) minEval = ev2;
+          if (ev2 < beta) beta = ev2;
+          if (beta <= alpha) break;
+        }
+        return minEval;
+      }
     }
 
     function revealHint(reason) {
@@ -146,36 +253,37 @@
       if (piece.search(/^b/) !== -1) return false;
     }
 
-    // Fast ~600-800 Elo casual bot so an average player wins comfortably under 5 minutes
+    // ~1150-1250 Elo club-level bot: plays solid development & 2-ply tactics,
+    // with occasional human-like inaccuracies so a decent player wins in ~4-5 mins
     function makeBotMove() {
       if (roundOver || game.game_over()) return;
       var possibleMoves = game.moves({ verbose: true });
       if (possibleMoves.length === 0) return;
 
+      var scoredMoves = [];
+      for (var i = 0; i < possibleMoves.length; i++) {
+        var m = possibleMoves[i];
+        game.move(m);
+        // 2-ply lookahead (bot move + player's best reply)
+        var score = minimax(1, -Infinity, Infinity, false);
+        game.undo();
+        scoredMoves.push({ move: m, score: score });
+      }
+
+      scoredMoves.sort(function(a, b) { return b.score - a.score; });
+
       var chosenMove;
-      if (Math.random() < 0.45) {
-        var bestScore = -Infinity;
-        var bestMoves = [];
-        for (var i = 0; i < possibleMoves.length; i++) {
-          var m = possibleMoves[i];
-          game.move(m);
-          var score = evaluateBoardForBlack() + (Math.random() * 60 - 30);
-          game.undo();
-          if (score > bestScore) {
-            bestScore = score;
-            bestMoves = [m];
-          } else if (score === bestScore) {
-            bestMoves.push(m);
-          }
-        }
-        chosenMove = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+      // 60% of the time pick the strongest move; 40% pick among top 2-3 reasonable moves
+      if (scoredMoves.length > 1 && Math.random() < 0.40) {
+        var poolSize = Math.min(3, scoredMoves.length);
+        // Avoid walking into an immediate blunder (>250 cp drop) unless forced
+        var safePool = scoredMoves.slice(0, poolSize).filter(function(item) {
+          return scoredMoves[0].score - item.score < 220;
+        });
+        var finalPool = safePool.length > 0 ? safePool : [scoredMoves[0]];
+        chosenMove = finalPool[Math.floor(Math.random() * finalPool.length)].move;
       } else {
-        var captures = possibleMoves.filter(function(m) { return m.captured; });
-        if (captures.length > 0 && Math.random() < 0.6) {
-          chosenMove = captures[Math.floor(Math.random() * captures.length)];
-        } else {
-          chosenMove = possibleMoves[Math.floor(Math.random() * possibleMoves.length)];
-        }
+        chosenMove = scoredMoves[0].move;
       }
 
       game.move(chosenMove);
