@@ -21,8 +21,13 @@
       text-align: center;
       box-sizing: border-box;
     }
-    h1 { margin-bottom: 5px; }
-    p { color: #b0b0c0; margin-bottom: 20px; }
+    h1 { margin-bottom: 4px; }
+    .sub-hint {
+      font-size: 0.9rem;
+      color: #8e8ea0;
+      margin-bottom: 12px;
+    }
+    p { color: #b0b0c0; margin-top: 0; margin-bottom: 20px; }
     #myBoard { width: 100%; max-width: 400px; margin: 0 auto; touch-action: none; }
     #status { margin-top: 15px; font-weight: bold; font-size: 1.1rem; min-height: 1.5rem; }
     #hint-box {
@@ -66,6 +71,7 @@
 <body>
 
   <h1>Win to Unlock Your Hint</h1>
+  <div class="sub-hint">(or give up/lose twice to unlock)</div>
   <p>You play as White. Checkmate the bot to reveal the secret.</p>
 
   <div id="myBoard"></div>
@@ -253,8 +259,8 @@
       if (piece.search(/^b/) !== -1) return false;
     }
 
-    // ~1150-1250 Elo club-level bot: plays solid development & 2-ply tactics,
-    // with occasional human-like inaccuracies so a decent player wins in ~4-5 mins
+    // ~950-1100 Elo casual club bot: plays sensible moves with more frequent
+    // inaccuracies so a decent player can find openings and win comfortably
     function makeBotMove() {
       if (roundOver || game.game_over()) return;
       var possibleMoves = game.moves({ verbose: true });
@@ -273,12 +279,11 @@
       scoredMoves.sort(function(a, b) { return b.score - a.score; });
 
       var chosenMove;
-      // 60% of the time pick the strongest move; 40% pick among top 2-3 reasonable moves
-      if (scoredMoves.length > 1 && Math.random() < 0.40) {
-        var poolSize = Math.min(3, scoredMoves.length);
-        // Avoid walking into an immediate blunder (>250 cp drop) unless forced
+      // 45% of the time pick the strongest move; 55% pick among top 4 reasonable moves
+      if (scoredMoves.length > 1 && Math.random() < 0.55) {
+        var poolSize = Math.min(4, scoredMoves.length);
         var safePool = scoredMoves.slice(0, poolSize).filter(function(item) {
-          return scoredMoves[0].score - item.score < 220;
+          return scoredMoves[0].score - item.score < 320;
         });
         var finalPool = safePool.length > 0 ? safePool : [scoredMoves[0]];
         chosenMove = finalPool[Math.floor(Math.random() * finalPool.length)].move;
